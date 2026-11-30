@@ -198,8 +198,9 @@ function fillSheet(xml,y,m,days,ex,set,rm){
     xml=setCell(xml,'A'+r,ok?String(d):'');
     xml=setCell(xml,'B'+r,ok?DOW[w]:'',ok&&(w===0||w===6)?(rm&&rm.br!=null?rm.br:36):(rm&&rm.bk!=null?rm.bk:26));
     'CDEFGHIJ'.split('').forEach((c,i)=>{xml=setCell(xml,c+r,tt(D,i))});
-    const kv=hrs(D,w);if(kv)T.K+=kv;xml=setCell(xml,'K'+r,kv||'');
-    const isrc=ok&&isRC(D);if(isrc)nRC++;const lv=kv?rd(kv*(spc(D)&&spc(D)[3]?1:(w===0?1.75:1.5))):0;if(lv)T.L+=lv;xml=setCell(xml,'L'+r,lv||'');
+    const isrc=ok&&isRC(D);
+    const kv=isrc?0:hrs(D,w);if(kv)T.K+=kv;xml=setCell(xml,'K'+r,kv||'');
+    if(isrc)nRC++;const lv=kv?rd(kv*(spc(D)&&spc(D)[3]?1:(w===0?1.75:1.5))):0;if(lv)T.L+=lv;xml=setCell(xml,'L'+r,lv||'');
     const pv=D.m?1:0;if(pv)T.M+=pv;xml=setCell(xml,'M'+r,pv||'');
     xml=setCell(xml,'N'+r,D.w||'');
     const q=num(D.q);xml=setCell(xml,'Q'+r,q==null?(D.q||''):q);
@@ -215,6 +216,9 @@ function fillSheet(xml,y,m,days,ex,set,rm){
   const rc=num(ex.rc);xml=setCell(xml,'P48',nRC?nRC*8.5:(rc==null?(ex.rc||''):rc));
   xml=setCell(xml,'N44','Kilométrage:'+(ex.km?' '+ex.km:''));
   xml=setCell(xml,'N45','Puissance fiscale'+(ex.pf?' '+ex.pf:''));
+  // Clear the two template values shown on the Repos Compensateur row (day 30).
+  xml=setCell(xml,'O42','');
+  xml=setCell(xml,'P42','');
   return xml;
 }
 function restyle(xml,ref,map){
