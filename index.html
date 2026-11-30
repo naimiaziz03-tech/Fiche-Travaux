@@ -199,7 +199,7 @@ function fillSheet(xml,y,m,days,ex,set,rm){
     xml=setCell(xml,'B'+r,ok?DOW[w]:'',ok&&(w===0||w===6)?(rm&&rm.br!=null?rm.br:36):(rm&&rm.bk!=null?rm.bk:26));
     'CDEFGHIJ'.split('').forEach((c,i)=>{xml=setCell(xml,c+r,tt(D,i))});
     const kv=hrs(D,w);if(kv)T.K+=kv;xml=setCell(xml,'K'+r,kv||'');
-    const isrc=ok&&isRC(D);if(isrc)nRC++;const lv=isrc?-8.5:(kv?rd(kv*(spc(D)&&spc(D)[3]?1:(w===0?1.75:1.5))):0);if(lv)T.L+=lv;xml=setCell(xml,'L'+r,lv||'');
+    const isrc=ok&&isRC(D);if(isrc)nRC++;const lv=kv?rd(kv*(spc(D)&&spc(D)[3]?1:(w===0?1.75:1.5))):0;if(lv)T.L+=lv;xml=setCell(xml,'L'+r,lv||'');
     const pv=D.m?1:0;if(pv)T.M+=pv;xml=setCell(xml,'M'+r,pv||'');
     xml=setCell(xml,'N'+r,D.w||'');
     const q=num(D.q);xml=setCell(xml,'Q'+r,q==null?(D.q||''):q);
