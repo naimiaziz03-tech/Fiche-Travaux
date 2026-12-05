@@ -181,7 +181,7 @@ function setCalc(xml,ref,v){
   return xml.replace(new RegExp('(<c r="'+ref+'"[^>]*>\\s*<f>[^<]*</f>\\s*<v>)[^<]*(</v>)'),'$1'+v+'$2');
 }
 function isTC(D){return /travaux\s*au\s*centre/i.test(String(D.w||'').normalize('NFD').replace(/[\u0300-\u036f]/g,''))}
-function hrs(D,wd){if(isC(D)||isTC(D))return 0;let s=0;for(let i=0;i<8;i+=2){const a=g(D,i),b=g(D,i+1);if(a&&b){const sm=(+a.slice(0,2))*60+(+a.slice(3,5));let em=(+b.slice(0,2))*60+(+b.slice(3,5));if(em<sm)em+=1440;s+=Math.max(0,em-(wd===0||wd===6?sm:Math.max(sm,1020)))}}return rd(s/60)}
+function hrs(D,wd){if(isRC(D))return 8.5;if(isC(D)||isTC(D))return 0;let s=0;for(let i=0;i<8;i+=2){const a=g(D,i),b=g(D,i+1);if(a&&b){const sm=(+a.slice(0,2))*60+(+a.slice(3,5));let em=(+b.slice(0,2))*60+(+b.slice(3,5));if(em<sm)em+=1440;s+=Math.max(0,em-(wd===0||wd===6?sm:Math.max(sm,1020)))}}return rd(s/60)}
 const fh=t=>t?String(t).replace(':','h'):'';
 const SP=[[/conge\s*an+u[ae]?l/,'C','A',0,1],[/repos\s*statut/,'R','S',0,1],[/repos\s*compens/,'R','C',0,1,1],[/jour\s*feri/,'J','F',0,1],[/travaux\s*au\s*centre/,'08h00','16h30',1]];
 const spc=D=>{const s=String(D.w||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();return SP.find(p=>p[0].test(s))||null};
@@ -198,9 +198,8 @@ function fillSheet(xml,y,m,days,ex,set,rm){
     xml=setCell(xml,'A'+r,ok?String(d):'');
     xml=setCell(xml,'B'+r,ok?DOW[w]:'',ok&&(w===0||w===6)?(rm&&rm.br!=null?rm.br:36):(rm&&rm.bk!=null?rm.bk:26));
     'CDEFGHIJ'.split('').forEach((c,i)=>{xml=setCell(xml,c+r,tt(D,i))});
-    const isrc=ok&&isRC(D);
-    const kv=isrc?0:hrs(D,w);if(kv)T.K+=kv;xml=setCell(xml,'K'+r,kv||'');
-    if(isrc)nRC++;const lv=kv?rd(kv*(spc(D)&&spc(D)[3]?1:(w===0?1.75:1.5))):0;if(lv)T.L+=lv;xml=setCell(xml,'L'+r,lv||'');
+    const kv=hrs(D,w);if(kv)T.K+=kv;xml=setCell(xml,'K'+r,kv||'');
+    const isrc=ok&&isRC(D);if(isrc)nRC++;const lv=kv?rd(kv*(spc(D)&&spc(D)[3]?1:(w===0?1.75:1.5))):0;if(lv)T.L+=lv;xml=setCell(xml,'L'+r,lv||'');
     const pv=D.m?1:0;if(pv)T.M+=pv;xml=setCell(xml,'M'+r,pv||'');
     xml=setCell(xml,'N'+r,D.w||'');
     const q=num(D.q);xml=setCell(xml,'Q'+r,q==null?(D.q||''):q);
@@ -216,9 +215,6 @@ function fillSheet(xml,y,m,days,ex,set,rm){
   const rc=num(ex.rc);xml=setCell(xml,'P48',nRC?nRC*8.5:(rc==null?(ex.rc||''):rc));
   xml=setCell(xml,'N44','Kilométrage:'+(ex.km?' '+ex.km:''));
   xml=setCell(xml,'N45','Puissance fiscale'+(ex.pf?' '+ex.pf:''));
-  // Clear the two template values shown on the Repos Compensateur row (day 30).
-  xml=setCell(xml,'O42','');
-  xml=setCell(xml,'P42','');
   return xml;
 }
 function restyle(xml,ref,map){
@@ -262,16 +258,45 @@ const ls={
   get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},
   set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 };
+// Independent persistent store for Fiche TRX. It mirrors only ft:* data and
+// can restore it if another app clears localStorage on the same web origin.
+let ftDB=null;
+function openFTDB(){return new Promise((resolve,reject)=>{
+  if(!('indexedDB' in window)){reject(new Error('IndexedDB indisponible'));return;}
+  const req=indexedDB.open('FicheTRX_Private_Data_v1',1);
+  req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('records'))db.createObjectStore('records',{keyPath:'key'});};
+  req.onsuccess=()=>{ftDB=req.result;resolve(ftDB)};req.onerror=()=>reject(req.error||new Error('DB open failed'));
+});}
+function dbGet(key){return new Promise((resolve,reject)=>{try{const tx=ftDB.transaction('records','readonly');const q=tx.objectStore('records').get(key);q.onsuccess=()=>resolve(q.result?q.result.value:undefined);q.onerror=()=>reject(q.error)}catch(e){reject(e)}})}
+function dbPut(key,value){return new Promise((resolve,reject)=>{try{const tx=ftDB.transaction('records','readwrite');tx.objectStore('records').put({key,value});tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('DB write aborted'))}catch(e){reject(e)}})}
+async function initPersistentStore(){
+  try{
+    await openFTDB();
+    // First launch: migrate existing Fiche TRX localStorage records into its own database.
+    for(let i=0;i<localStorage.length;i++){
+      const key=localStorage.key(i);if(!key||!key.startsWith('ft:'))continue;
+      const existing=await dbGet(key);
+      if(existing===undefined){try{await dbPut(key,JSON.parse(localStorage.getItem(key)))}catch(e){}}
+    }
+    // Restore the app's own records without touching data belonging to other apps.
+    const tx=ftDB.transaction('records','readonly');
+    const records=await new Promise((resolve,reject)=>{const q=tx.objectStore('records').getAll();q.onsuccess=()=>resolve(q.result||[]);q.onerror=()=>reject(q.error)});
+    for(const r of records){if(r.key.startsWith('ft:'))ls.set(r.key,r.value)}
+  }catch(e){/* localStorage remains as a fallback when IndexedDB is unavailable */}
+}
 const mk=()=>'ft:'+st.y+'-'+st.m;
 const hd=(d,D)=>hrs(D,new Date(st.y,st.m,+d).getDay());
 const nmv=(d,D)=>rd(hd(d,D)*(spc(D)&&spc(D)[3]?1:(new Date(st.y,st.m,+d).getDay()===0?1.75:1.5)));
-const mv=(d,D)=>hd(d,D)?nmv(d,D):0;
+const mv=(d,D)=>!isRC(D)&&hd(d,D)?nmv(d,D):0;
 function load(){const d=ls.get(mk())||{};st.days=d.days||{};st.ex=d.ex||{};
   document.querySelectorAll('[data-ex]').forEach(i=>{i.value=st.ex[i.dataset.ex]||''});}
 let autosaveTimer=0;
 function save(){
   // Persist silently right away; the check appears after 2 seconds without edits.
-  ls.set(mk(),{days:st.days,ex:st.ex});ls.set('ft:set',st.set);
+  const monthKey=mk(),monthData={days:st.days,ex:st.ex},settings={...st.set};
+  ls.set(monthKey,monthData);ls.set('ft:set',settings);
+  // IndexedDB is the app-specific persistent copy; failures fall back to localStorage.
+  if(ftDB){dbPut(monthKey,monthData).catch(()=>{});dbPut('ft:set',settings).catch(()=>{});}
   const mark=$('#autosave-ok');if(mark)mark.hidden=true;
   clearTimeout(autosaveTimer);
   autosaveTimer=setTimeout(()=>{const m=$('#autosave-ok');if(m)m.hidden=false;},2000);
@@ -432,7 +457,8 @@ $('#dl').addEventListener('click',async()=>{
   b.disabled=false;
 });
 
-(function init(){
+(async function init(){
+  await initPersistentStore();
   const now=new Date();st.y=now.getFullYear();st.m=now.getMonth();
   $('#mo').innerHTML=MONTHS.map((n,i)=>`<option value="${i}">${n}</option>`).join('');
   $('#mo').value=st.m;$('#yr').value=st.y;
